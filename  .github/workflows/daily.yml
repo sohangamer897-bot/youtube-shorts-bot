@@ -1,0 +1,84 @@
+name: Daily YouTube Short
+
+on:
+  schedule:
+    # Runs every day at 12:15 UTC (6:00 PM Nepal Time)
+    - cron: "15 12 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build video without uploading to YouTube"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install FFmpeg and fonts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Generate and upload daily Short
+        env:
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          TTS_VOICE: "en-US-ChristopherNeural"
+          YOUTUBE_PRIVACY: "public"
+          TRENDS_GEO: "US"
+        run: |
+          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
+            python -m src.main --dry-run
+          elif [ -z "$YOUTUBE_REFRESH_TOKEN" ]; then
+            echo "YouTube secrets not set yet — running in dry-run mode."
+            python -m src.main --dry-run
+          else
+            python -m src.main
+          fi
+
+      - name: Upload video artifact
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: daily-short-${{ github.run_number }}
+          path: |
+            output/latest.mp4
+            output/metadata.json
+          retention-days: 7
+
+      - name: Commit updated topic history
+        run: |
+          if git diff --quiet data/history.json; then
+            echo "No history changes to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/history.json
+          git commit -m "chore: record posted short #${{ github.run_number }} [skip ci]"
+          git push
