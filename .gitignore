@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+client_secret.json
+token.json
+output/
+tmp/
+*.mp4
+*.mp3
+*.wav
+*.ass
+*.jpg
+*.jpeg
+*.png
