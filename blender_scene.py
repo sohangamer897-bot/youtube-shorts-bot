@@ -1,8 +1,8 @@
 
 """
-Roblox-style 3D animated scene generator.
-Run with:
-blender -b --python src/blender_scene.py -- --output output/roblox_demo.mp4
+Roblox-style 3D story scene generator.
+Run:
+blender -b --python blender_scene.py -- --output output/roblox_demo.mp4
 """
 
 import bpy
@@ -13,404 +13,212 @@ import argparse
 from mathutils import Vector
 
 
-# ----------------------------
-# SETTINGS
-# ----------------------------
-
-def get_arguments():
+def get_args():
     args = sys.argv
-    if "--" in args:
-        args = args[args.index("--") + 1:]
-    else:
-        args = []
-
+    args = args[args.index("--") + 1:] if "--" in args else []
     parser = argparse.ArgumentParser()
-    parser.add_argument(
-        "--output",
-        default="output/roblox_demo.mp4"
-    )
+    parser.add_argument("--output", default="output/roblox_demo.mp4")
+    parser.add_argument("--scenes", default="")
+    parser.add_argument("--character", default="Roblox hero")
     return parser.parse_args(args)
 
 
-# ----------------------------
-# MATERIALS
-# ----------------------------
-
-def make_material(name, color, roughness=0.75):
-    material = bpy.data.materials.new(name)
-    material.diffuse_color = (*color, 1)
-    material.use_nodes = True
-
-    principled = material.node_tree.nodes.get("Principled BSDF")
-    if principled:
-        principled.inputs["Base Color"].default_value = (*color, 1)
-        principled.inputs["Roughness"].default_value = roughness
-
-    return material
+def material(name, color, roughness=0.8):
+    m = bpy.data.materials.new(name)
+    m.diffuse_color = (*color, 1)
+    m.use_nodes = True
+    bsdf = m.node_tree.nodes.get("Principled BSDF")
+    if bsdf:
+        bsdf.inputs["Base Color"].default_value = (*color, 1)
+        bsdf.inputs["Roughness"].default_value = roughness
+    return m
 
 
-# ----------------------------
-# OBJECT HELPERS
-# ----------------------------
-
-def make_cube(name, location, scale, material, parent=None):
+def cube(name, location, size, mat, parent=None):
     bpy.ops.mesh.primitive_cube_add(size=1, location=location)
     obj = bpy.context.object
     obj.name = name
-    obj.dimensions = scale
-
+    obj.dimensions = size
     bpy.ops.object.transform_apply(
-        location=False,
-        rotation=False,
-        scale=True
+        location=False, rotation=False, scale=True
     )
-
-    obj.data.materials.append(material)
-
+    obj.data.materials.append(mat)
     if parent:
         obj.parent = parent
-
     return obj
 
 
-def make_empty(name, location):
-    obj = bpy.data.objects.new(name, None)
-    bpy.context.collection.objects.link(obj)
-    obj.location = location
-    return obj
+def key(obj, frame, location=None, rotation=None):
+    if location is not None:
+        obj.location = location
+        obj.keyframe_insert(data_path="location", frame=frame)
+    if rotation is not None:
+        obj.rotation_euler = rotation
+        obj.keyframe_insert(data_path="rotation_euler", frame=frame)
 
 
-def animate_swing(obj, angle):
-    for frame, value in [
-        (1, -angle),
-        (13, angle),
-        (25, -angle),
-        (37, angle),
-        (49, -angle),
-    ]:
-        obj.rotation_euler[0] = value
-        obj.keyframe_insert(
-            data_path="rotation_euler",
-            index=0,
-            frame=frame
-        )
+def make_character(mats):
+    root = bpy.data.objects.new("Hero", None)
+    bpy.context.collection.objects.link(root)
 
-    if obj.animation_data and obj.animation_data.action:
-        for curve in obj.animation_data.action.fcurves:
-            curve.modifiers.new(type="CYCLES")
+    cube("Torso", (0, 0, 2), (0.9, 0.48, 1), mats["blue"], root)
+    cube("Head", (0, 0, 2.85), (0.76, 0.68, 0.76), mats["skin"], root)
+    cube("Hair", (0, 0, 3.25), (0.8, 0.7, 0.2), mats["black"], root)
 
+    cube("Left eye", (-0.17, -0.35, 2.92), (0.07, 0.03, 0.09), mats["black"], root)
+    cube("Right eye", (0.17, -0.35, 2.92), (0.07, 0.03, 0.09), mats["black"], root)
+    cube("Smile", (0, -0.36, 2.72), (0.18, 0.03, 0.035), mats["black"], root)
 
-# ----------------------------
-# ROBLOX CHARACTER
-# ----------------------------
+    limbs = {}
+    for side, x in [("L", -0.58), ("R", 0.58)]:
+        pivot = bpy.data.objects.new(side + "_Arm_Pivot", None)
+        bpy.context.collection.objects.link(pivot)
+        pivot.location = (x, 0, 2.42)
+        pivot.parent = root
+        arm = cube(side + "_Arm", (0, 0, -0.48), (0.3, 0.4, 0.95), mats["skin"], pivot)
+        limbs[side + "_arm"] = pivot
 
-def create_character(materials):
-    root = make_empty("Roblox_Character", (0, 0, 0))
+    for side, x in [("L", -0.23), ("R", 0.23)]:
+        pivot = bpy.data.objects.new(side + "_Leg_Pivot", None)
+        bpy.context.collection.objects.link(pivot)
+        pivot.location = (x, 0, 1.48)
+        pivot.parent = root
+        cube(side + "_Leg", (0, 0, -0.48), (0.38, 0.42, 0.95), mats["black"], pivot)
+        limbs[side + "_leg"] = pivot
 
-    # Body
-    make_cube(
-        "Blue_Block_Torso",
-        (0, 0, 2.0),
-        (0.9, 0.45, 1.0),
-        materials["blue"],
-        root
-    )
-
-    # Head
-    make_cube(
-        "Block_Head",
-        (0, -0.015, 2.85),
-        (0.75, 0.65, 0.75),
-        materials["skin"],
-        root
-    )
-
-    # Hair
-    make_cube(
-        "Hair",
-        (0, 0, 3.24),
-        (0.78, 0.67, 0.18),
-        materials["black"],
-        root
-    )
-
-    # Simple face
-    make_cube(
-        "Left_Eye",
-        (-0.16, -0.346, 2.91),
-        (0.07, 0.025, 0.09),
-        materials["black"],
-        root
-    )
-
-    make_cube(
-        "Right_Eye",
-        (0.16, -0.346, 2.91),
-        (0.07, 0.025, 0.09),
-        materials["black"],
-        root
-    )
-
-    make_cube(
-        "Smile",
-        (0, -0.352, 2.72),
-        (0.18, 0.025, 0.035),
-        materials["black"],
-        root
-    )
-
-    # Arms
-    left_arm = make_empty("Left_Arm_Pivot", (-0.57, 0, 2.42))
-    left_arm.parent = root
-
-    make_cube(
-        "Left_Arm",
-        (0, 0, -0.52),
-        (0.3, 0.38, 0.95),
-        materials["skin"],
-        left_arm
-    )
-
-    right_arm = make_empty("Right_Arm_Pivot", (0.57, 0, 2.42))
-    right_arm.parent = root
-
-    make_cube(
-        "Right_Arm",
-        (0, 0, -0.52),
-        (0.3, 0.38, 0.95),
-        materials["skin"],
-        right_arm
-    )
-
-    # Legs
-    left_leg = make_empty("Left_Leg_Pivot", (-0.23, 0, 1.48))
-    left_leg.parent = root
-
-    make_cube(
-        "Left_Leg",
-        (0, 0, -0.52),
-        (0.38, 0.42, 0.95),
-        materials["black"],
-        left_leg
-    )
-
-    right_leg = make_empty("Right_Leg_Pivot", (0.23, 0, 1.48))
-    right_leg.parent = root
-
-    make_cube(
-        "Right_Leg",
-        (0, 0, -0.52),
-        (0.38, 0.42, 0.95),
-        materials["black"],
-        right_leg
-    )
-
-    # Running animation
-    animate_swing(left_arm, 0.65)
-    animate_swing(right_arm, -0.65)
-    animate_swing(left_leg, -0.65)
-    animate_swing(right_leg, 0.65)
-
-    return root
+    return root, limbs
 
 
-# ----------------------------
-# 3D ENVIRONMENT
-# ----------------------------
+def make_world(m):
+    cube("Grass", (0, 3, -0.25), (35, 45, 0.4), m["grass"])
+    cube("Road", (0, 0, -0.02), (5, 45, 0.12), m["road"])
 
-def create_environment(materials):
-    # Ground
-    make_cube(
-        "Large_Ground",
-        (0, 2, -0.18),
-        (30, 35, 0.3),
-        materials["grass"]
-    )
+    for y in range(-18, 20, 4):
+        cube("Road line", (0, y, 0.05), (0.12, 1.6, 0.025), m["white"])
 
-    # Road
-    make_cube(
-        "Road",
-        (0, 0, -0.015),
-        (5, 30, 0.08),
-        materials["road"]
-    )
-
-    # Road markings
-    for y in range(-12, 15, 4):
-        make_cube(
-            "Road_Marking",
-            (0, y, 0.035),
-            (0.12, 1.5, 0.025),
-            materials["white"]
-        )
-
-    # Buildings
     for side in [-1, 1]:
-        for i in range(4):
-            y = i * 6 - 8
-            height = 3.5 + (i % 2) * 2
+        for i in range(5):
+            y = i * 8 - 16
+            h = 4 + (i % 2) * 2
+            cube("City building", (side * 7, y, h / 2), (3.5, 4, h), m["building"])
+            cube("Window", (side * 5.22, y, 2), (0.04, 0.9, 0.9), m["window"])
 
-            make_cube(
-                "Blocky_Building",
-                (side * 6, y, height / 2),
-                (3, 3.5, height),
-                materials["building"]
-            )
+        for y in [-10, 0, 10]:
+            cube("Tree trunk", (side * 4.2, y, 0.9), (0.4, 0.4, 1.8), m["wood"])
+            cube("Tree leaves", (side * 4.2, y, 2.2), (1.8, 1.8, 1.6), m["leaves"])
 
-            # Windows
-            for z in [1.3, 2.3]:
-                make_cube(
-                    "Building_Window",
-                    (side * 4.46, y, z),
-                    (0.035, 0.7, 0.65),
-                    materials["window"]
-                )
-
-    # Blocky trees
-    for side in [-1, 1]:
-        for y in [-7, 0, 7]:
-            make_cube(
-                "Tree_Trunk",
-                (side * 4, y, 0.8),
-                (0.4, 0.4, 1.6),
-                materials["wood"]
-            )
-
-            make_cube(
-                "Tree_Leaves",
-                (side * 4, y, 2.0),
-                (1.7, 1.7, 1.5),
-                materials["leaves"]
-            )
-
-
-# ----------------------------
-# LIGHTING AND CAMERA
-# ----------------------------
 
 def setup_camera():
-    bpy.ops.object.camera_add(
-        location=(6, -11, 6)
-    )
+    bpy.ops.object.camera_add(location=(5, -10, 5))
+    cam = bpy.context.object
+    cam.name = "Story Camera"
+    cam.data.lens = 38
+    bpy.context.scene.camera = cam
+    return cam
 
-    camera = bpy.context.object
-    camera.name = "Cinematic_Camera"
 
-    target = Vector((0, 0, 1.7))
-    direction = target - camera.location
-
-    camera.rotation_euler = direction.to_track_quat(
-        "-Z", "Y"
-    ).to_euler()
-
-    camera.data.lens = 42
-    bpy.context.scene.camera = camera
+def point_camera(cam, target, frame):
+    direction = Vector(target) - cam.location
+    cam.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
+    cam.keyframe_insert(data_path="location", frame=frame)
+    cam.keyframe_insert(data_path="rotation_euler", frame=frame)
 
 
 def setup_lighting():
-    bpy.ops.object.light_add(
-        type="AREA",
-        location=(1, -5, 9)
-    )
-
+    bpy.ops.object.light_add(type="AREA", location=(0, -5, 9))
     light = bpy.context.object
-    light.name = "Large_Softbox"
-    light.data.energy = 1500
+    light.data.energy = 1800
     light.data.shape = "DISK"
-    light.data.size = 7
+    light.data.size = 8
 
-    light.rotation_euler = (
-        math.radians(25),
-        0,
-        math.radians(-15)
-    )
-
-    bpy.ops.object.light_add(
-        type="AREA",
-        location=(-5, 3, 5)
-    )
-
+    bpy.ops.object.light_add(type="AREA", location=(-5, 4, 6))
     fill = bpy.context.object
-    fill.data.energy = 700
-    fill.data.size = 5
+    fill.data.energy = 800
+    fill.data.size = 6
 
-
-# ----------------------------
-# MAIN RENDER
-# ----------------------------
 
 def main():
-    args = get_arguments()
+    args = get_args()
 
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete(use_global=False)
 
-    # Materials
-    materials = {
-        "blue": make_material("Hero Blue", (0.03, 0.18, 0.8)),
-        "skin": make_material("Character Skin", (1.0, 0.68, 0.42)),
-        "black": make_material("Black", (0.025, 0.025, 0.035)),
-        "white": make_material("White", (0.95, 0.95, 0.95)),
-        "grass": make_material("Grass", (0.12, 0.38, 0.12)),
-        "road": make_material("Road", (0.09, 0.1, 0.13)),
-        "building": make_material("Buildings", (0.25, 0.38, 0.55)),
-        "window": make_material("Windows", (0.25, 0.75, 1.0)),
-        "wood": make_material("Tree Wood", (0.35, 0.16, 0.06)),
-        "leaves": make_material("Leaves", (0.04, 0.45, 0.12)),
+    mats = {
+        "blue": material("Hero blue", (0.025, 0.15, 0.85)),
+        "skin": material("Skin", (1.0, 0.65, 0.4)),
+        "black": material("Black", (0.015, 0.02, 0.035)),
+        "white": material("White", (0.95, 0.95, 0.95)),
+        "grass": material("Grass", (0.08, 0.32, 0.1)),
+        "road": material("Road", (0.07, 0.08, 0.11)),
+        "building": material("Building", (0.2, 0.32, 0.55)),
+        "window": material("Window", (0.2, 0.7, 1.0)),
+        "wood": material("Wood", (0.3, 0.12, 0.04)),
+        "leaves": material("Leaves", (0.03, 0.4, 0.1)),
     }
 
-    create_environment(materials)
-    create_character(materials)
-    setup_camera()
+    make_world(mats)
+    hero, limbs = make_character(mats)
+    cam = setup_camera()
     setup_lighting()
 
-    # World
-    world = bpy.data.worlds.new("Blue Sky")
-    bpy.context.scene.world = world
+    world = bpy.data.worlds.new("Story sky")
     world.use_nodes = True
-    world.node_tree.nodes["Background"].inputs[
-        "Color"
-    ].default_value = (0.12, 0.2, 0.35, 1)
+    world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.08, 0.14, 0.3, 1)
+    world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.7
+    bpy.context.scene.world = world
 
-    world.node_tree.nodes["Background"].inputs[
-        "Strength"
-    ].default_value = 0.6
+    # Four distinct camera shots and character actions.
+    shot_frames = [1, 37, 73, 109]
+    shot_positions = [
+        (5, -10, 5),
+        (-5, -8, 4),
+        (4, -6, 3.5),
+        (0, -9, 5),
+    ]
+    targets = [
+        (0, 0, 1.8),
+        (0, 0, 2.0),
+        (0, 0, 2.1),
+        (0, 0, 2.0),
+    ]
 
-    # Render settings
+    for i, frame in enumerate(shot_frames):
+        cam.location = shot_positions[i]
+        point_camera(cam, targets[i], frame)
+
+        # Character moves and reacts between shots.
+        x = [0, 1.0, -0.5, 0][i]
+        key(hero, frame, location=(x, 0, 0))
+        key(hero, frame + 30, location=(x + 0.5, 0, 0))
+
+        # Animated arm and leg movement.
+        for name, limb in limbs.items():
+            swing = 0.65 if "arm" in name else -0.55
+            direction = -1 if name.startswith("R") else 1
+            limb.rotation_euler[0] = swing * direction
+            limb.keyframe_insert(data_path="rotation_euler", frame=frame)
+            limb.rotation_euler[0] = -swing * direction
+            limb.keyframe_insert(data_path="rotation_euler", frame=frame + 18)
+
     scene = bpy.context.scene
-
-    try:
-        scene.render.engine = "BLENDER_EEVEE_NEXT"
-    except Exception:
-        scene.render.engine = "BLENDER_EEVEE"
-
+    scene.frame_start = 1
+    scene.frame_end = 144
+    scene.render.engine = "BLENDER_EEVEE_NEXT"
     scene.render.resolution_x = 720
     scene.render.resolution_y = 1280
     scene.render.resolution_percentage = 100
-
     scene.render.fps = 24
-    scene.frame_start = 1
-    scene.frame_end = 144
-
     scene.render.image_settings.file_format = "FFMPEG"
     scene.render.ffmpeg.format = "MPEG4"
     scene.render.ffmpeg.codec = "H264"
-    scene.render.ffmpeg.constant_rate_factor = "MEDIUM"
     scene.render.filepath = os.path.abspath(args.output)
-
-    scene.render.image_settings.color_mode = "RGB"
     scene.view_settings.view_transform = "Standard"
-
-    # Performance
-    scene.render.resolution_percentage = 100
 
     os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
 
-    print("Starting Roblox-style 3D animation render...")
-
+    print("Rendering Roblox-style 3D story animation...")
     bpy.ops.render.render(animation=True)
-
-    print("3D VIDEO CREATED:", os.path.abspath(args.output))
+    print("VIDEO CREATED:", os.path.abspath(args.output))
 
 
 if __name__ == "__main__":
