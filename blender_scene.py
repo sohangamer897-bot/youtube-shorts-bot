@@ -265,7 +265,16 @@ def main():
     scene.render.resolution_y = 1280
     scene.render.resolution_percentage = 100
 
+    
+    # Video export settings (Blender 5.0 compatible)
+    if hasattr(scene.render.image_settings, "media_type"):
+        scene.render.image_settings.media_type = "VIDEO"
+
     scene.render.image_settings.file_format = "FFMPEG"
+    scene.render.ffmpeg.format = "MPEG4"
+    scene.render.ffmpeg.codec = "H264"
+    scene.render.filepath = os.path.abspath(args.output)
+
     scene.render.ffmpeg.format = "MPEG4"
     scene.render.ffmpeg.codec = "H264"
     scene.render.filepath = os.path.abspath(args.output)
