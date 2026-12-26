@@ -1,4 +1,5 @@
-"""Generates high-retention YouTube Shorts scripts with a strong hook."""
+
+"""Generate engaging fictional animated stories for YouTube Shorts."""
 
 from __future__ import annotations
 
@@ -13,12 +14,11 @@ from typing import List, Optional
 
 import requests
 
-from src.trending import TrendCandidate, pick_best_trend
+from src.trending import pick_best_trend
 
 logger = logging.getLogger(__name__)
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-TOPICS_PATH = ROOT_DIR / "data" / "topics.json"
 HISTORY_PATH = ROOT_DIR / "data" / "history.json"
 
 
@@ -32,19 +32,25 @@ class VideoScript:
     cta: str
     image_queries: List[str] = field(default_factory=list)
     tags: List[str] = field(default_factory=list)
-    source: str = "curated"
+    source: str = "animated_story"
+    scene_visuals: List[str] = field(default_factory=list)
 
     @property
     def full_narration(self) -> str:
-        parts = [self.hook, *self.body, self.cta]
-        return " ".join(p.strip() for p in parts if p.strip())
+        return " ".join(
+            p.strip()
+            for p in [self.hook, *self.body, self.cta]
+            if p and p.strip()
+        )
 
     @property
     def description(self) -> str:
-        hashtags = " ".join(f"#{t.lstrip('#')}" for t in self.tags[:8])
+        hashtags = " ".join(
+            f"#{tag.lstrip('#')}" for tag in self.tags[:8]
+        )
         return (
             f"{self.hook}\n\n"
-            f"Daily space, history, and mind-blowing facts that keep you watching till the end.\n\n"
+            "Original animated stories. New episodes every day.\n\n"
             f"{hashtags}"
         )
 
@@ -52,8 +58,11 @@ class VideoScript:
 def _load_history() -> set[str]:
     if not HISTORY_PATH.exists():
         return set()
+
     try:
-        data = json.loads(HISTORY_PATH.read_text(encoding="utf-8"))
+        data = json.loads(
+            HISTORY_PATH.read_text(encoding="utf-8")
+        )
         return set(data.get("used_ids", []))
     except Exception:
         return set()
@@ -63,6 +72,7 @@ def save_used_id(topic_id: str) -> None:
     HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
     used = _load_history()
     used.add(topic_id)
+
     HISTORY_PATH.write_text(
         json.dumps({"used_ids": sorted(used)}, indent=2) + "\n",
         encoding="utf-8",
@@ -71,157 +81,299 @@ def save_used_id(topic_id: str) -> None:
 
 def _extract_json(text: str) -> Optional[dict]:
     match = re.search(r"\{.*\}", text, flags=re.DOTALL)
+
     if not match:
         return None
+
     try:
         return json.loads(match.group(0))
     except json.JSONDecodeError:
         return None
 
 
-def _generate_with_gemini(trend: Optional[TrendCandidate]) -> Optional[VideoScript]:
+def _generate_with_gemini() -> Optional[VideoScript]:
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
+
     if not api_key:
         return None
 
-    context = (
-        f"Base the Short on this trending topic ({trend.source}):\n"
-        f"Title: {trend.title}\nSummary: {trend.summary}\n"
-        if trend
-        else "Pick a fascinating, lesser-known true fact about space, astronomy, or shocking human history."
+    prompt = """
+You are an expert writer of viral fictional animated YouTube Shorts.
+
+Create one ORIGINAL cinematic animated story.
+
+Requirements:
+- 35 to 45 seconds of narration.
+- Approximately 90 to 115 spoken words.
+- An irresistible hook in the first sentence.
+- One main character with a consistent appearance.
+- Four connected scenes in chronological order.
+- Mystery, emotion, suspense, or an unexpected twist.
+- Short, natural sentences for voice narration.
+- A satisfying ending.
+- Suitable for cinematic 3D animation or colorful blocky animation.
+- Do not pretend fictional events are real.
+
+Return ONLY valid JSON:
+
+{
+  "title": "Catchy title under 70 characters",
+  "hook": "Powerful opening sentence",
+  "body": [
+    "Story sentence one",
+    "Story sentence two",
+    "Story sentence three",
+    "Story sentence four",
+    "Story sentence five"
+  ],
+  "cta": "Memorable closing and follow request",
+  "character": "Detailed appearance of the main character",
+  "scene_visuals": [
+    "Scene 1 visual description",
+    "Scene 2 visual description",
+    "Scene 3 visual description",
+    "Scene 4 visual description"
+  ],
+  "tags": [
+    "animatedstory",
+    "animation",
+    "storytime",
+    "shorts"
+  ]
+}
+
+IMPORTANT:
+Every scene must describe a specific visible action and location.
+Repeat the same character appearance in every scene.
+Use cinematic lighting, detailed environments and expressive poses.
+"""
+
+
+    endpoint = (
+        "https://generativelanguage.googleapis.com/v1beta/"
+        "models/gemini-2.0-flash:generateContent"
+        f"?key={api_key}"
     )
 
-    prompt = f"""You are a viral YouTube Shorts scriptwriter for a channel covering space, history, and mind-blowing facts.
-{context}
-
-Write a 35-to-45 second script (roughly 95-125 words total) designed for maximum watch-time retention.
-Rules:
-- Start with an irresistible 1-sentence HOOK in the first 2 seconds.
-- Keep sentences short, vivid, dramatic, and easy to follow with voiceover.
-- End with a punchy closing thought + short subscribe/follow CTA.
-- Return ONLY valid JSON with these exact keys:
-{{
-  "title": "Catchy title under 75 chars",
-  "category": "space" or "history",
-  "hook": "Strong opening line",
-  "body": ["sentence 1", "sentence 2", "sentence 3", "sentence 4"],
-  "cta": "Closing line + short CTA",
-  "image_queries": ["short visual query 1", "short visual query 2", "short visual query 3"],
-  "tags": ["space", "history", "facts", "shorts"]
-}}"""
-
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={api_key}"
     payload = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.9, "responseMimeType": "application/json"},
+        "contents": [
+            {"parts": [{"text": prompt}]}
+        ],
+        "generationConfig": {
+            "temperature": 0.95,
+            "responseMimeType": "application/json",
+        },
     }
+
     try:
-        resp = requests.post(url, json=payload, timeout=30)
-        resp.raise_for_status()
-        raw_text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
-        data = _extract_json(raw_text)
-        if not data or not data.get("hook") or not data.get("body"):
-            return None
-        slug = re.sub(r"[^a-z0-9]+", "_", data["title"].lower()).strip("_")[:40]
-        return VideoScript(
-            topic_id=f"gemini_{slug}",
-            category=data.get("category", "space"),
-            title=data["title"][:95],
-            hook=data["hook"],
-            body=list(data["body"])[:6],
-            cta=data.get("cta", "Follow for one mind-blowing fact every day."),
-            image_queries=list(data.get("image_queries", []))[:4] or ["deep space nebula nasa"],
-            tags=list(data.get("tags", ["space", "history", "facts", "shorts"]))[:10],
-            source=trend.source if trend else "gemini_original",
+        response = requests.post(
+            endpoint,
+            json=payload,
+            timeout=40,
         )
+        response.raise_for_status()
+
+        raw = response.json()["candidates"][0]["content"]["parts"][0]["text"]
+        data = _extract_json(raw)
+
+        if not data:
+            return None
+
+        title = str(data.get("title", "")).strip()
+        hook = str(data.get("hook", "")).strip()
+
+        body = [
+            str(item).strip()
+            for item in data.get("body", [])
+            if str(item).strip()
+        ]
+
+        character = str(
+            data.get("character", "same main character")
+        ).strip()
+
+        scenes = [
+            str(item).strip()
+            for item in data.get("scene_visuals", [])
+            if str(item).strip()
+        ][:4]
+
+        if not title or not hook or len(body) < 3 or len(scenes) != 4:
+            logger.warning("Incomplete Gemini story response.")
+            return None
+
+        # Add character continuity instructions to every scene.
+        visuals = [
+            f"{scene}. Main character appearance: {character}. "
+            "Keep this exact character design and outfit."
+            for scene in scenes
+        ]
+
+        slug = re.sub(
+            r"[^a-z0-9]+",
+            "_",
+            title.lower(),
+        ).strip("_")[:40]
+
+        return VideoScript(
+            topic_id=f"story_{slug}",
+            category="animation",
+            title=title[:70],
+            hook=hook,
+            body=body[:7],
+            cta=str(
+                data.get(
+                    "cta",
+                    "Follow for another animated story."
+                )
+            ),
+            image_queries=visuals,
+            scene_visuals=visuals,
+            tags=list(
+                data.get(
+                    "tags",
+                    ["animatedstory", "animation", "storytime", "shorts"]
+                )
+            )[:10],
+            source="gemini_animated_story",
+        )
+
     except Exception as exc:
-        logger.warning("Gemini script generation failed: %s", exc)
+        logger.warning("Gemini story generation failed: %s", exc)
         return None
 
 
-def _generate_from_trend_template(trend: TrendCandidate, used_ids: set[str]) -> Optional[VideoScript]:
-    slug = re.sub(r"[^a-z0-9]+", "_", trend.title.lower()).strip("_")[:40]
-    topic_id = f"trend_{slug}"
-    if topic_id in used_ids:
-        return None
+FALLBACK_STORIES = [
+    {
+        "id": "midnight_train",
+        "title": "The Train That Stopped at Nowhere",
+        "hook": "At midnight, Noah boarded a train that wasn't on any map.",
+        "body": [
+            "Every passenger wore the exact same silver mask.",
+            "The conductor whispered, you have one stop to remember who you are.",
+            "Noah looked outside and saw his childhood home racing past.",
+            "Then he noticed his reflection was still at the station.",
+            "The train doors opened, and his reflection stepped inside."
+        ],
+        "cta": "Would you get off? Follow for another mystery.",
+        "character": "Noah, young boy with curly dark hair, red hoodie and black trousers",
+        "visuals": [
+            "Noah standing alone on a mysterious midnight train platform, cinematic wide shot",
+            "Noah inside an old train carriage surrounded by passengers wearing silver masks",
+            "Noah looking through a train window at his glowing childhood home",
+            "Noah facing an identical reflection outside an open train door"
+        ],
+    },
+    {
+        "id": "last_lantern",
+        "title": "The Last Lantern in the Dark",
+        "hook": "Mia was told never to light the last lantern.",
+        "body": [
+            "The village had been dark for one hundred years.",
+            "One night, a tiny voice came from the lantern room.",
+            "Mia lit the flame, and every shadow disappeared.",
+            "But one shadow remained standing right behind her.",
+            "It smiled and called her by a name nobody knew."
+        ],
+        "cta": "What was the shadow? Follow for another story.",
+        "character": "Mia, young girl with short black hair, yellow raincoat and boots",
+        "visuals": [
+            "Mia entering an abandoned lantern tower at night",
+            "Mia discovering an ancient brass lantern in a dusty room",
+            "Mia holding a glowing lantern above a dark village",
+            "Mia turning toward a tall mysterious shadow behind her"
+        ],
+    },
+    {
+        "id": "tiny_robot",
+        "title": "The Robot Who Saved One Star",
+        "hook": "A tiny robot found a fallen star in a junkyard.",
+        "body": [
+            "Its light was fading, and the robot had one battery left.",
+            "He used that battery to power the star instead of himself.",
+            "The star rose into the sky, brighter than ever.",
+            "Then thousands of lights appeared above the clouds.",
+            "They were stars that had returned to thank him."
+        ],
+        "cta": "Kindness can change the universe. Follow for more.",
+        "character": "Small friendly silver robot with one glowing blue eye",
+        "visuals": [
+            "Small silver robot finding a glowing fallen star in a futuristic junkyard",
+            "Same robot holding a dim star with a low battery warning on its chest",
+            "Same robot placing its final battery into the star",
+            "Same robot looking up as thousands of stars fill the sky"
+        ],
+    },
+]
 
-    clean_summary = re.sub(r"\s+", " ", trend.summary).strip()
-    if len(clean_summary) < 80:
-        return None
 
-    # Split summary into crisp voiceover sentences
-    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", clean_summary) if len(s.strip()) > 20]
-    if len(sentences) < 2:
-        return None
+def _fallback_story(used_ids: set[str]) -> VideoScript:
+    available = [
+        story for story in FALLBACK_STORIES
+        if f"animated_{story['id']}" not in used_ids
+    ]
 
-    if trend.category == "space":
-        hook = "Stop scrolling. Space scientists just caught everyone's attention with this."
-        queries = [trend.title[:45], "deep space galaxy nasa", "cosmos stars nebula nasa"]
-        tags = ["space", "nasa", "trending", "universe", "sciencefacts", "shorts"]
-    else:
-        hook = "Most people have no idea this actually happened on this exact day in history."
-        queries = [trend.title[:45], "historical painting archive", "ancient world architecture"]
-        tags = ["history", "onthisday", "trending", "historyfacts", "storytime", "shorts"]
-
-    return VideoScript(
-        topic_id=topic_id,
-        category=trend.category,
-        title=trend.title[:90],
-        hook=hook,
-        body=sentences[:4],
-        cta="Follow for daily space, history, and mind-blowing stories.",
-        image_queries=queries,
-        tags=tags,
-        source=trend.source,
-    )
-
-
-def _pick_curated_topic(used_ids: set[str], category_hint: Optional[str] = None) -> VideoScript:
-    topics = json.loads(TOPICS_PATH.read_text(encoding="utf-8"))
-    available = [t for t in topics if t["id"] not in used_ids]
     if not available:
-        # Reset cycle once all curated topics have been used
-        logger.info("All curated topics used; cycling from the start.")
-        available = topics
+        available = FALLBACK_STORIES
 
-    if category_hint:
-        matching = [t for t in available if t.get("category") == category_hint]
-        if matching:
-            available = matching
+    story = random.choice(available)
+    character = story["character"]
 
-    chosen = random.choice(available)
+    visuals = [
+        f"{scene}. Character continuity: {character}. "
+        "Keep the same design and outfit."
+        for scene in story["visuals"]
+    ]
+
     return VideoScript(
-        topic_id=chosen["id"],
-        category=chosen.get("category", "space"),
-        title=chosen["title"],
-        hook=chosen["hook"],
-        body=list(chosen["body"]),
-        cta=chosen["cta"],
-        image_queries=list(chosen.get("image_queries", ["deep space nebula nasa"])),
-        tags=list(chosen.get("tags", ["space", "history", "facts", "shorts"])),
-        source="curated_bank",
+        topic_id=f"animated_{story['id']}",
+        category="animation",
+        title=story["title"],
+        hook=story["hook"],
+        body=list(story["body"]),
+        cta=story["cta"],
+        image_queries=visuals,
+        scene_visuals=visuals,
+        tags=[
+            "animatedstory",
+            "animation",
+            "storytime",
+            "mystery",
+            "shorts",
+        ],
+        source="built_in_animated_story",
     )
 
 
-def generate_daily_script(prefer_trending: bool = True, prefer_geo: str = "US") -> VideoScript:
-    """Create the best daily script: Gemini+Trend > Curated > Trend template."""
+def generate_daily_script(
+    prefer_trending: bool = True,
+    prefer_geo: str = "US",
+) -> VideoScript:
+    """Generate an animated story using Gemini or built-in stories."""
+
     used_ids = _load_history()
-    trend = pick_best_trend(prefer_geo=prefer_geo) if prefer_trending else None
 
-    # 1. If Gemini API key is configured, always prefer an AI-crafted viral script
-    gemini_script = _generate_with_gemini(trend)
-    if gemini_script and gemini_script.topic_id not in used_ids:
-        logger.info("Generated script via Gemini (%s): %s", gemini_script.source, gemini_script.title)
-        return gemini_script
+    # Trends are optional inspiration, never presented as fictional facts.
+    if prefer_trending:
+        try:
+            pick_best_trend(prefer_geo=prefer_geo)
+        except Exception as exc:
+            logger.warning("Trend lookup skipped: %s", exc)
 
-    # 2. If there is a fresh Google Trend matching our niche, use it even without Gemini
-    if trend and trend.source.startswith("google_trends"):
-        trend_script = _generate_from_trend_template(trend, used_ids)
-        if trend_script:
-            logger.info("Generated script from Google Trend: %s", trend_script.title)
-            return trend_script
+    generated = _generate_with_gemini()
 
-    # 3. Prefer our punchy curated bank for maximum hook quality when running without an LLM key
-    curated = _pick_curated_topic(used_ids, category_hint=None)
-    logger.info("Selected curated high-retention script: %s", curated.title)
-    return curated
+    if generated and generated.topic_id not in used_ids:
+        logger.info(
+            "Generated animated story: %s",
+            generated.title,
+        )
+        return generated
+
+    fallback = _fallback_story(used_ids)
+
+    logger.info(
+        "Using built-in animated story: %s",
+        fallback.title,
+    )
+
+    return fallback
