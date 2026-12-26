@@ -114,8 +114,9 @@ def prepare_vertical_frame(src: Path, dest: Path) -> Path:
 
     # Dark caption-safe lower area.
     for y in range(int(TARGET_H * 0.58), TARGET_H):
-        progress = (
-            (y - TARGET_H * 0.58) / (TARGET_H * 0.42)
+        progress = max(
+            0.0,
+            (y - TARGET_H * 0.58) / (TARGET_H * 0.42),
         )
 
         alpha = int(175 * progress ** 1.35)
@@ -320,10 +321,10 @@ def build_short_video(
         f"atrim=duration={total_duration:.3f}"
         "[voice];"
 
-        f"aevalsrc="
+        "aevalsrc="
         "0.30*sin(2*PI*55*t)+"
         "0.20*sin(2*PI*82.4*t)+"
-        f"0.12*sin(2*PI*110*t):"
+        "0.12*sin(2*PI*110*t):"
         f"s=44100:d={total_duration:.3f},"
         "volume=0.035,"
         "lowpass=f=420,"
