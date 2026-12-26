@@ -1,8 +1,9 @@
+
 name: Daily YouTube Short
 
 on:
   schedule:
-    # Runs every day at 12:15 UTC (6:00 PM Nepal Time)
+    # Runs daily at 6:00 PM Nepal Time
     - cron: "15 12 * * *"
   workflow_dispatch:
     inputs:
@@ -21,7 +22,7 @@ permissions:
 jobs:
   build-and-post:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
@@ -33,10 +34,11 @@ jobs:
           python-version: "3.12"
           cache: "pip"
 
-      - name: Install FFmpeg and fonts
+      - name: Install Blender, FFmpeg and fonts
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+          sudo apt-get install -y --no-install-recommends blender ffmpeg fonts-dejavu-core
+          blender --version
 
       - name: Install Python dependencies
         run: pip install -r requirements.txt
