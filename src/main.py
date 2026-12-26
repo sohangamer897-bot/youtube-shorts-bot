@@ -41,11 +41,19 @@ def parse_args() -> argparse.Namespace:
 
 def run_command(command: list[str], label: str) -> None:
     logger.info("%s", label)
+
     result = subprocess.run(
         command,
         capture_output=True,
         text=True,
     )
+
+    if result.stdout.strip():
+        logger.info("Command output:\n%s", result.stdout[-3000:])
+
+    if result.stderr.strip():
+        logger.info("Command messages:\n%s", result.stderr[-3000:])
+
     if result.returncode != 0:
         raise RuntimeError(
             f"{label} failed:\n{result.stderr[-4000:]}"
@@ -61,6 +69,7 @@ def render_roblox_short(
     """Render Blender animation and combine it with narration and captions."""
 
     work_dir.mkdir(parents=True, exist_ok=True)
+
     duration = get_audio_duration(audio_path) + 0.7
     raw_video = work_dir / "roblox_animation.mp4"
 
@@ -77,6 +86,31 @@ def render_roblox_short(
             str(duration),
         ],
         "Rendering Roblox-style 3D animation",
+    )
+
+    # Blender may append an additional video extension.
+    # Find the actual rendered file if the expected path is missing.
+    if not raw_video.exists() or raw_video.stat().st_size == 0:
+        candidates = [
+            path
+            for path in raw_video.parent.glob("roblox_animation*")
+            if path.is_file() and path.stat().st_size > 0
+        ]
+
+        if len(candidates) == 1:
+            candidates[0].replace(raw_video)
+            logger.info("Found Blender video at: %s", raw_video)
+        else:
+            found = [str(path) for path in candidates]
+            raise RuntimeError(
+                "Blender finished but the expected video was not found. "
+                f"Files found: {found}"
+            )
+
+    logger.info(
+        "Blender video ready: %s (%s bytes)",
+        raw_video,
+        raw_video.stat().st_size,
     )
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -133,6 +167,11 @@ def render_roblox_short(
         ],
         "Adding narration and captions to final video",
     )
+
+    if not output_path.exists() or output_path.stat().st_size == 0:
+        raise RuntimeError("FFmpeg did not create the final video.")
+
+    logger.info("Final video created: %s", output_path)
 
 
 def main() -> int:
