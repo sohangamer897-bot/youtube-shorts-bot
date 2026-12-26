@@ -196,7 +196,11 @@ def animate_scene(scene, cam, hero, limbs, total_frames):
         x = [0, 1.0, -0.5, 0][i]
 
         key_location(hero, frame, (x, 0, 0))
-        key_location(hero, min(frame + segment // 2, total_frames), (x + 0.5, 0, 0))
+        key_location(
+            hero,
+            min(frame + segment // 2, total_frames),
+            (x + 0.5, 0, 0),
+        )
 
         for name, limb in limbs.items():
             swing = 0.65 if "arm" in name else -0.55
@@ -265,16 +269,11 @@ def main():
     scene.render.resolution_y = 1280
     scene.render.resolution_percentage = 100
 
-    
-    # Video export settings (Blender 5.0 compatible)
+    # Blender 5.0 video export compatibility
     if hasattr(scene.render.image_settings, "media_type"):
         scene.render.image_settings.media_type = "VIDEO"
 
     scene.render.image_settings.file_format = "FFMPEG"
-    scene.render.ffmpeg.format = "MPEG4"
-    scene.render.ffmpeg.codec = "H264"
-    scene.render.filepath = os.path.abspath(args.output)
-
     scene.render.ffmpeg.format = "MPEG4"
     scene.render.ffmpeg.codec = "H264"
     scene.render.filepath = os.path.abspath(args.output)
