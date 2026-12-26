@@ -3,7 +3,6 @@ name: Daily YouTube Short
 
 on:
   schedule:
-    # Runs daily at 6:00 PM Nepal Time
     - cron: "15 12 * * *"
   workflow_dispatch:
     inputs:
@@ -34,10 +33,19 @@ jobs:
           python-version: "3.12"
           cache: "pip"
 
-      - name: Install Blender, FFmpeg and fonts
+      - name: Install Blender, FFmpeg and graphics libraries
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends blender ffmpeg fonts-dejavu-core
+          sudo apt-get install -y --no-install-recommends \
+            blender \
+            ffmpeg \
+            fonts-dejavu-core \
+            libegl1 \
+            libgl1 \
+            libglib2.0-0 \
+            libsm6 \
+            libxext6 \
+            libxrender1
           blender --version
 
       - name: Install Python dependencies
